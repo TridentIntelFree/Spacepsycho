@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GEOPSYCHE — environmental affect map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --abyss:#080B11;
+    --slate:#10161F;
+    --slate2:#161D28;
+    --line:#222C3A;
+    --frost:#C9D4E3;
+    --haze:#6A7888;
+    --calm:#36C6B0;   /* neutral / settled */
+    --lift:#F2D479;   /* elevating */
+    --low:#7C6FF0;    /* low-mood / depressive pull */
+    --agitate:#E8A13A;/* irritability / headache / unsettled */
+    --alert:#E5585B;
+  }
+  *{box-sizing:border-box;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--abyss);color:var(--frost);
+    font-family:'Space Grotesk',system-ui,sans-serif;overscroll-behavior:none;}
+  button,input{font-family:inherit;touch-action:manipulation;}
+  .mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;}
+  .wrap{max-width:860px;margin:0 auto;padding:0 0 64px;}
+
+  /* ---- masthead ---- */
+  header{padding:18px 16px 12px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#0B0F16,#080B11);position:relative;overflow:hidden;}
+  header .title{font-weight:700;font-size:26px;letter-spacing:.16em;line-height:1;}
+  header .title .dot{color:var(--calm);}
+  header .sub{margin-top:7px;color:var(--haze);font-size:12px;letter-spacing:.04em;
+    font-family:'IBM Plex Mono',monospace;max-width:560px;}
+  header .scan{position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(255,255,255,.012) 3px 4px);}
+
+  /* ---- map ---- */
+  .mapbox{position:relative;height:46vh;min-height:300px;border-bottom:1px solid var(--line);}
+  #map{position:absolute;inset:0;background:#0a0e14;}
+  .leaflet-container{background:#0a0e14;font-family:'IBM Plex Mono',monospace;}
+  .maptint{position:absolute;inset:0;pointer-events:none;z-index:390;mix-blend-mode:overlay;
+    opacity:0;transition:opacity 1.2s, background .9s;}
+  .mapctrl{position:absolute;z-index:400;top:10px;left:10px;right:10px;display:flex;gap:8px;
+    flex-wrap:wrap;align-items:center;}
+  .seek{flex:1 1 180px;display:flex;background:rgba(8,11,17,.86);border:1px solid var(--line);
+    border-radius:7px;backdrop-filter:blur(6px);overflow:hidden;}
+  .seek input{flex:1;background:transparent;border:0;color:var(--frost);padding:9px 11px;
+    font-size:13px;outline:none;font-family:'IBM Plex Mono',monospace;}
+  .seek input::placeholder{color:var(--haze);}
+  .seek button{background:transparent;border:0;border-left:1px solid var(--line);color:var(--calm);
+    padding:0 12px;font-size:12px;letter-spacing:.08em;cursor:pointer;}
+  .locate{background:rgba(8,11,17,.86);border:1px solid var(--line);border-radius:7px;
+    color:var(--frost);padding:9px 13px;font-size:12px;letter-spacing:.08em;cursor:pointer;
+    backdrop-filter:blur(6px);white-space:nowrap;display:flex;align-items:center;gap:7px;}
+  .locate b{color:var(--calm);font-weight:600;}
+  .hint{position:absolute;z-index:400;bottom:12px;left:50%;transform:translateX(-50%);
+    background:rgba(8,11,17,.82);border:1px solid var(--line);border-radius:20px;
+    padding:7px 15px;font-size:11.5px;color:var(--haze);letter-spacing:.05em;
+    font-family:'IBM Plex Mono',monospace;backdrop-filter:blur(6px);transition:opacity .4s;}
+  .seekres{position:absolute;z-index:401;top:50px;left:10px;right:10px;max-width:420px;
+    background:rgba(10,14,20,.97);border:1px solid var(--line);border-radius:7px;overflow:hidden;
+    display:none;}
+  .seekres div{padding:9px 12px;font-size:12.5px;cursor:pointer;border-bottom:1px solid var(--line);
+    font-family:'IBM Plex Mono',monospace;color:var(--frost);}
+  .seekres div:last-child{border-bottom:0;}
+  .seekres div:active{background:var(--slate2);}
+  .seekres div small{color:var(--haze);}
+
+  /* probe marker */
+  .probe{width:20px;height:20px;border-radius:50%;border:2px solid #fff;
+    box-shadow:0 0 0 4px rgba(54,198,176,.25),0 0 16px rgba(54,198,176,.6);background:rgba(54,198,176,.35);}
+  .probe::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
+    animation:ping 2.4s ease-out infinite;}
+  @keyframes ping{0%{transform:scale(.6);opacity:.8}100%{transform:scale(1.9);opacity:0}}
+
+  /* ---- locus bar ---- */
+  .locus{display:flex;flex-wrap:wrap;gap:2px 22px;padding:11px 16px;border-bottom:1px solid var(--line);
+    background:var(--slate);font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--haze);}
+  .locus b{color:var(--frost);font-weight:500;}
+
+  /* ---- composite field meter ---- */
+  .field{padding:18px 16px 6px;}
+  .field .lab{font-size:11px;letter-spacing:.18em;color:var(--haze);font-family:'IBM Plex Mono',monospace;}
+  .field .read{display:flex;align-items:baseline;gap:14px;margin:8px 0 4px;flex-wrap:wrap;}
+  .field .val{font-size:42px;font-weight:700;line-height:.9;font-family:'IBM Plex Mono',monospace;}
+  .field .vsuf{font-size:14px;color:var(--haze);}
+  .field .verdict{font-size:17px;font-weight:600;letter-spacing:.01em;}
+  .spectrum{position:relative;height:14px;border-radius:8px;margin:14px 0 6px;
+    background:linear-gradient(90deg,var(--low) 0%, #2b3340 26%, var(--calm) 50%, #4a4030 72%, var(--agitate) 100%);
+    box-shadow:inset 0 0 0 1px var(--line);}
+  .needle{position:absolute;top:-5px;width:3px;height:24px;background:#fff;border-radius:2px;
+    box-shadow:0 0 8px rgba(255,255,255,.8);transform:translateX(-50%);transition:left .7s cubic-bezier(.2,.8,.2,1);}
+  .spectrum .ends{position:absolute;top:18px;left:0;right:0;display:flex;justify-content:space-between;
+    font-size:9.5px;letter-spacing:.1em;color:var(--haze);font-family:'IBM Plex Mono',monospace;}
+  .field .gloss{margin-top:22px;color:var(--haze);font-size:12.5px;line-height:1.55;}
+
+  /* ---- factor cards ---- */
+  .factors{padding:8px 12px 4px;display:grid;gap:9px;}
+  @media(min-width:640px){.factors{grid-template-columns:1fr 1fr;}}
+  .card{background:var(--slate);border:1px solid var(--line);border-radius:11px;overflow:hidden;
+    border-left:3px solid var(--haze);transition:border-color .5s;}
+  .card .top{display:flex;align-items:center;gap:12px;padding:12px 13px;cursor:pointer;}
+  .card .name{font-size:13.5px;font-weight:600;letter-spacing:.02em;flex:1;}
+  .card .name small{display:block;color:var(--haze);font-weight:400;font-size:10.5px;letter-spacing:.04em;
+    font-family:'IBM Plex Mono',monospace;margin-top:2px;}
+  .card .metric{text-align:right;font-family:'IBM Plex Mono',monospace;}
+  .card .metric .m{font-size:18px;font-weight:600;line-height:1;}
+  .card .metric .u{font-size:10px;color:var(--haze);}
+  .ebar{height:4px;background:var(--slate2);}
+  .ebar i{display:block;height:100%;width:0;transition:width .8s;border-radius:0 2px 2px 0;}
+  .card .body{max-height:0;overflow:hidden;transition:max-height .4s ease;}
+  .card.open .body{max-height:520px;}
+  .card .inner{padding:2px 13px 14px;border-top:1px solid var(--line);}
+  .card .effect{font-size:12.5px;line-height:1.55;color:#aeb9c8;margin:11px 0 0;}
+  .card .meta{margin-top:11px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+  .chip{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.06em;padding:3px 8px;
+    border-radius:20px;border:1px solid var(--line);color:var(--haze);text-transform:uppercase;}
+  .chip.v{color:#0a0e14;border:0;font-weight:600;}
+  .cite{margin-top:11px;font-size:11px;color:var(--haze);line-height:1.5;font-family:'IBM Plex Mono',monospace;}
+  .cite b{color:#93a0b1;font-weight:500;}
+  .caret{color:var(--haze);font-family:'IBM Plex Mono',monospace;font-size:13px;transition:transform .3s;}
+  .card.open .caret{transform:rotate(90deg);}
+
+  /* ---- forecast ---- */
+  .fc{padding:18px 16px 4px;}
+  .fc h3{font-size:11px;letter-spacing:.18em;color:var(--haze);font-weight:500;margin:0 0 12px;
+    font-family:'IBM Plex Mono',monospace;}
+  .fcrow{display:flex;gap:9px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;}
+  .day{flex:0 0 132px;background:var(--slate);border:1px solid var(--line);border-radius:11px;
+    padding:12px;border-top:3px solid var(--haze);}
+  .day .d{font-size:12px;font-weight:600;letter-spacing:.03em;}
+  .day .d small{color:var(--haze);font-weight:400;font-family:'IBM Plex Mono',monospace;}
+  .day .out{font-size:11px;margin:8px 0 10px;font-weight:600;min-height:28px;line-height:1.3;}
+  .day .grid{display:grid;grid-template-columns:1fr;gap:5px;font-family:'IBM Plex Mono',monospace;font-size:11px;}
+  .day .grid .r{display:flex;justify-content:space-between;color:var(--haze);}
+  .day .grid .r b{color:var(--frost);font-weight:500;}
+
+  /* ---- footer / method ---- */
+  footer{padding:20px 16px 0;color:var(--haze);font-size:11.5px;line-height:1.6;}
+  .disc{background:var(--slate);border:1px solid var(--line);border-left:3px solid var(--agitate);
+    border-radius:9px;padding:13px 14px;margin-bottom:14px;}
+  .disc b{color:var(--frost);}
+  details{border-top:1px solid var(--line);padding:12px 0;}
+  summary{cursor:pointer;color:#93a0b1;font-size:12px;letter-spacing:.06em;font-family:'IBM Plex Mono',monospace;
+    list-style:none;}
+  summary::-webkit-details-marker{display:none;}
+  summary::before{content:"+ ";color:var(--calm);}
+  details[open] summary::before{content:"– ";}
+  details .md{font-size:11.5px;line-height:1.6;margin-top:10px;}
+  details .md p{margin:0 0 9px;}
+  details .md b{color:#93a0b1;font-weight:500;}
+  .src{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:#5d6a7a;margin-top:6px;}
+  .loading{text-align:center;padding:6px;color:var(--haze);font-size:11px;
+    font-family:'IBM Plex Mono',monospace;letter-spacing:.08em;}
+  .empty{padding:46px 24px;text-align:center;color:var(--haze);}
+  .empty .big{font-size:15px;color:var(--frost);margin-bottom:6px;font-weight:600;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="scan"></div>
+    <div class="title">GEOPSYCHE<span class="dot">.</span></div>
+    <div class="sub">A reading of the environmental fields that population studies have tied to shifts in mood, sleep &amp; behavior — and where they're heading. Probe a location to begin.</div>
+  </header>
+
+  <div class="mapbox">
+    <div id="map"></div>
+    <div class="maptint" id="tint"></div>
+    <div class="mapctrl">
+      <div class="seek">
+        <input id="seek" type="text" placeholder="search a place…" autocomplete="off" spellcheck="false">
+        <button id="seekgo">GO</button>
+      </div>
+      <button class="locate" id="locate"><b>◎</b> Locate me</button>
+    </div>
+    <div class="seekres" id="seekres"></div>
+    <div class="hint" id="hint">tap the map, search, or locate yourself</div>
+  </div>
+
+  <div class="locus mono" id="locus" style="display:none;">
+    <span>LAT <b id="lLat">—</b></span>
+    <span>LON <b id="lLon">—</b></span>
+    <span>GEOMAG.LAT <b id="lMag">—</b></span>
+    <span>LOCAL <b id="lTime">—</b></span>
+    <span><b id="lSun">—</b></span>
+  </div>
+
+  <div id="content">
+    <div class="empty" id="empty">
+      <div class="big">No probe set</div>
+      Drop a probe anywhere on Earth to read its affective field.
+    </div>
+
+    <div id="readout" style="display:none;">
+      <div class="field">
+        <div class="lab">AFFECTIVE FIELD — composite load</div>
+        <div class="read">
+          <span class="val mono" id="cVal">—</span><span class="vsuf">/100</span>
+          <span class="verdict" id="cVerdict">—</span>
+        </div>
+        <div class="spectrum">
+          <div class="needle" id="needle" style="left:50%"></div>
+          <div class="ends"><span>↓ DEPRESSIVE PULL</span><span>SETTLED</span><span>AGITATION ↑</span></div>
+        </div>
+        <div class="gloss" id="cGloss"></div>
+      </div>
+
+      <div class="loading" id="loading">querying space-weather &amp; atmospheric feeds…</div>
+      <div class="factors" id="factors"></div>
+
+      <div class="fc">
+        <h3>4-DAY OUTLOOK</h3>
+        <div class="fcrow" id="fcrow"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="disc">
+      <b>Read this as a curiosity, not a verdict.</b> Every link below is a <i>population-level</i> statistical association — typically weak, often mixed, and never predictive of how any one person will feel on a given day. GEOPSYCHE describes the weather of the room, not your mind. If you're having a hard stretch, no number here knows anything about you — talk to someone you trust.
+    </div>
+
+    <details>
+      <summary>METHOD &amp; EVIDENCE</summary>
+      <div class="md">
+        <p>Six environmental factors are read for the probed point and time, each scored for intensity and an affective <b>valence</b> (depressive pull · settled · agitation · uplift), then blended into a single heuristic load. Weights are near-equal; lunar input is down-weighted to reflect weaker evidence. The blend is illustrative — there is no validated formula combining these.</p>
+        <p><b>Geomagnetic activity (Kp).</b> Storm-level geomagnetic disturbance correlates with raised hospital admissions for depression, suicide/attempt rates, irritability, fatigue and autonomic (HRV) stress across multiple countries — effects are modest, sometimes sex-dependent, and correlational. Ground-level effect rises with geomagnetic latitude, so the score is scaled by your position relative to the magnetic pole. <span class="cite"><b>Kay, Br J Psychiatry 1994</b> · <b>Gordon &amp; Berk 2003</b> · <b>Tada/Nishimura, Japan 1999–2010</b> · Taiwan cross-sectional 1997–2013.</span></p>
+        <p><b>Photoperiod (day length).</b> Short and shortening days raise risk of seasonal low mood (SAD ≈10% prevalence at high latitude), low energy, hypersomnia and carb craving; very long high-latitude days disrupt sleep and can tip toward hypomania. The seasonal pattern is well established; the mechanism (melatonin duration vs. serotonin-transporter density) is contested. <span class="cite"><b>Rosenthal et al. 1984</b> · bright-light-therapy reviews · SCN photoperiod neuroplasticity work.</span></p>
+        <p><b>Temperature / heat.</b> The heat-aggression effect: higher apparent temperatures raise hostility, irritability and violent-crime rates and degrade cognition; severe cold brings its own negative affect and lethargy. Strong at the population level. <span class="cite"><b>Anderson, "Heat &amp; Violence" 2001</b> · Lancet Planetary Health 2021 · meta-analyses of temperature &amp; antisocial behavior.</span></p>
+        <p><b>Barometric pressure.</b> Falling and rapidly-changing pressure is associated with headache and migraine onset, sinus discomfort and reported lethargy in weather-sensitive people; evidence is conflicting but a large smartphone-app cohort tied low pressure, pressure change, humidity and rain to more headaches. Scored on the 24-hour change, not absolute value. <span class="cite"><b>Systematic review, Cureus 2025</b> · Japan app cohort (n≈40,617).</span></p>
+        <p><b>Light availability.</b> Bright daytime light gives an acute serotonergic lift and alertness; long overcast stretches dampen mood and energy (same axis SAD runs on, day-to-day). Built from sun-up status, cloud cover and UV. <span class="cite">Sunlight–serotonin literature · light-therapy mechanism reviews.</span></p>
+        <p><b>Lunar illumination.</b> Near the full moon people lose roughly 20–60 min of sleep and fall asleep later (illuminance suppresses melatonin); in mood-disorder-prone individuals, lunar phase tracks mood shifts. General-population mood effects are small/inconsistent. <span class="cite"><b>Cajochen, Curr Biol 2013</b> · <b>Casiraghi 2021</b> · <b>Wehr 2018</b>, lunar entrainment in bipolar.</span></p>
+        <p class="src">LIVE DATA — Geomagnetic: NOAA SWPC (services.swpc.noaa.gov). Atmosphere &amp; forecast: Open-Meteo. Map: Leaflet + CARTO + OpenStreetMap. Sun &amp; moon computed locally. SWPC notes its Kp forecasts tend to over-predict at unsettled levels.</p>
+      </div>
+    </details>
+    <div style="height:30px"></div>
+  </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+/* ============================== utility ============================== */
+const $ = id => document.getElementById(id);
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const VCOL = {low:'var(--low)', calm:'var(--calm)', neutral:'var(--calm)', agitate:'var(--agitate)', lift:'var(--lift)'};
+const VHEX = {low:'#7C6FF0', calm:'#36C6B0', neutral:'#36C6B0', agitate:'#E8A13A', lift:'#F2D479'};
+const VNAME= {low:'low-mood pull', calm:'settling', neutral:'neutral', agitate:'agitating', lift:'uplift'};
+
+/* ============================== astronomy (local, no deps) ============================== */
+function dayOfYear(d){
+  const s=Date.UTC(d.getUTCFullYear(),0,0);
+  return Math.floor((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-s)/86400000);
+}
+function solarDecl(d){ // degrees
+  const N=dayOfYear(d);
+  return -23.44*Math.cos((360/365)*(N+10)*D2R);
+}
+// returns {hours, polarDay, polarNight}
+function dayLength(d, lat){
+  const dec=solarDecl(d)*D2R, la=lat*D2R;
+  const cosH=(Math.sin(-0.833*D2R)-Math.sin(la)*Math.sin(dec))/(Math.cos(la)*Math.cos(dec));
+  if(cosH<=-1) return {hours:24, polarDay:true, polarNight:false};
+  if(cosH>=1)  return {hours:0,  polarDay:false, polarNight:true};
+  const H=Math.acos(cosH)*R2D;
+  return {hours:2*H/15, polarDay:false, polarNight:false};
+}
+function sunAltitude(d, lat, lon){
+  const dec=solarDecl(d)*D2R, la=lat*D2R;
+  const utcH=d.getUTCHours()+d.getUTCMinutes()/60+d.getUTCSeconds()/3600;
+  const solarH=utcH+lon/15;                 // approx solar time (no EoT)
+  const Ha=(solarH-12)*15*D2R;
+  return Math.asin(Math.sin(la)*Math.sin(dec)+Math.cos(la)*Math.cos(dec)*Math.cos(Ha))*R2D;
+}
+const SYN=29.530588853;
+function moonInfo(d){
+  const ref=Date.UTC(2000,0,6,18,14);       // reference new moon
+  let age=(((d.getTime()-ref)/86400000)%SYN);
+  if(age<0) age+=SYN;
+  const illum=(1-Math.cos(2*Math.PI*age/SYN))/2;
+  let daysToFull=((SYN/2)-age); if(daysToFull<0) daysToFull+=SYN;
+  let name='Waxing crescent';
+  if(age<1.0||age>SYN-1.0) name='New moon';
+  else if(age<6.6) name='Waxing crescent';
+  else if(age<8.9) name='First quarter';
+  else if(age<13.2) name='Waxing gibbous';
+  else if(age<16.3) name='Full moon';
+  else if(age<20.6) name='Waning gibbous';
+  else if(age<22.9) name='Last quarter';
+  else name='Waning crescent';
+  return {age,illum,daysToFull,name, waxing: age<SYN/2};
+}
+// centered-dipole geomagnetic latitude (north geomagnetic pole ~2020)
+function geomagLat(lat,lon){
+  const pLat=80.65*D2R, pLon=-72.68*D2R, la=lat*D2R, lo=lon*D2R;
+  const s=Math.sin(la)*Math.sin(pLat)+Math.cos(la)*Math.cos(pLat)*Math.cos(lo-pLon);
+  return Math.asin(clamp(s,-1,1))*R2D;
+}
+
+/* ============================== data feeds ============================== */
+async function fetchKp(){
+  // current observed Kp + 3-day forecast
+  const out={current:null, forecast:[]};
+  try{
+    const r=await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+    const j=await r.json(); // [ [time_tag,Kp,a_running,station_count], ... ]
+    for(let i=j.length-1;i>0;i--){ const v=parseFloat(j[i][1]); if(!isNaN(v)){ out.current=v; break; } }
+  }catch(e){ out.current=null; }
+  try{
+    const r=await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json');
+    const j=await r.json(); // [ [time_tag,kp,observed,noaa_scale], ... ]
+    const byDay={};
+    for(let i=1;i<j.length;i++){
+      const row=j[i]; const kp=parseFloat(row[1]); if(isNaN(kp)) continue;
+      const day=(row[0]||'').slice(0,10);
+      const obs=(row[2]||'').toLowerCase();
+      if(!byDay[day]) byDay[day]={max:-1, predicted:false};
+      byDay[day].max=Math.max(byDay[day].max,kp);
+      if(obs==='predicted') byDay[day].predicted=true;
+    }
+    out.forecast=byDay;
+  }catch(e){ out.forecast={}; }
+  return out;
+}
+async function fetchWx(lat,lon){
+  const u='https://api.open-meteo.com/v1/forecast?latitude='+lat.toFixed(4)+'&longitude='+lon.toFixed(4)
+    +'&current=temperature_2m,apparent_temperature,surface_pressure,cloud_cover,relative_humidity_2m,wind_speed_10m,uv_index,is_day,weather_code'
+    +'&hourly=surface_pressure,temperature_2m,cloud_cover'
+    +'&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max,weather_code'
+    +'&past_days=1&forecast_days=4&timezone=auto&wind_speed_unit=kmh';
+  const r=await fetch(u); if(!r.ok) throw new Error('wx'); return r.json();
+}
+
+/* ============================== factor engine ============================== */
+const cF = c => Math.round(c*9/5+32);
+
+function fGeomag(kp, magLat){
+  const exposure = (m=>{ m=Math.abs(m);
+    if(m>=63) return 1.0; if(m>=55) return .82; if(m>=45) return .58; if(m>=35) return .38; return .22;
+  })(magLat);
+  if(kp==null) return {key:'geo',name:'Geomagnetic field',sub:'Kp index · NOAA SWPC',
+    metric:'—',unit:'no feed',intensity:0,valence:'neutral',effect:'Space-weather feed unavailable right now — couldn\u2019t reach NOAA SWPC.',evidence:'feed down',evlevel:0};
+  const base=clamp((kp-2.5)/4.5,0,1);
+  const intensity=clamp(base*exposure*1.15,0,1);
+  let scale='quiet', val='neutral';
+  if(kp>=7){scale='severe storm (G3+)';val='agitate';}
+  else if(kp>=5){scale='storm (G1–G2)';val='low';}
+  else if(kp>=4){scale='active';val='low';}
+  else if(kp>=3){scale='unsettled';val='neutral';}
+  let eff;
+  if(kp>=5) eff='Storm-level disturbance. Population studies tie this band to upticks in depressive-episode admissions, irritability, restless or shortened sleep, fatigue and autonomic stress. At your geomagnetic latitude the ground-level signal is '+(exposure>=.8?'strong':exposure>=.55?'moderate':'fairly muted')+'.';
+  else if(kp>=4) eff='Active field. Weak associations with mood dips, edginess and lighter sleep in sensitive individuals; most people notice nothing.';
+  else eff='Magnetically quiet to unsettled — near baseline. No meaningful affective pull expected from this factor today.';
+  return {key:'geo',name:'Geomagnetic field',sub:'Kp '+kp.toFixed(1)+' · '+scale,
+    metric:kp.toFixed(1),unit:'Kp · gm-lat '+Math.round(magLat)+'°',intensity,valence:val,effect:eff,
+    evidence:'moderate · mixed',evlevel:.55,
+    cite:'Kay, Br J Psychiatry 1994 (36% rise in male depression admissions post-storm) · Japan & Taiwan suicide-attempt series · HRV studies. Correlational; effects modest & sometimes sex-specific.'};
+}
+function fPhoto(d, lat){
+  const today=dayLength(d,lat).hours;
+  const tmr=dayLength(new Date(d.getTime()+86400000),lat).hours;
+  const trend=tmr-today;                 // +lengthening
+  const deficit=12-today;                // + = net dark side
+  const hi=Math.abs(lat)>50;
+  let intensity, val, eff;
+  if(deficit>0){ // shorter than 12h
+    intensity=clamp(deficit/6,0,1)*(trend<0?1:.7);
+    val='low';
+    eff=(trend<0?'Days still shortening':'Short days, just past the turn')+' — '+today.toFixed(1)+'h of light. '
+      +(hi?'At this latitude the swing is steep; this is the band where seasonal low mood, flat energy, oversleeping and carb craving cluster.':'A mild seasonal drag on mood and energy for those who feel it.');
+  } else {
+    const surplus=-deficit;
+    if(today>=15.5 && hi){ intensity=clamp((today-15)/4,0,1); val='agitate';
+      eff='Very long day ('+today.toFixed(1)+'h). High-latitude summer light disrupts sleep and can tip toward wired, hypomanic restlessness.'; }
+    else { intensity=clamp(surplus/6,0,1)*(trend>0?1:.7); val='lift';
+      eff=(trend>0?'Days lengthening':'Long days')+' — '+today.toFixed(1)+'h of light. The seasonal tide favors higher mood, energy and sociability.'; }
+  }
+  return {key:'pho',name:'Photoperiod',sub:today.toFixed(1)+'h daylight · '+(trend>0?'+':'')+(trend*60).toFixed(0)+' min/day',
+    metric:today.toFixed(1),unit:'h light',intensity,valence:val,effect:eff,
+    evidence:'established',evlevel:.9,
+    cite:'Seasonal-affective pattern is robust & latitude-scaled (Rosenthal 1984; ~10% high-latitude prevalence). Mechanism debated.'};
+}
+function fTemp(wx){
+  if(!wx) return null;
+  const c=wx.current.apparent_temperature, f=cF(c);
+  let intensity=0,val='calm',eff;
+  if(c>=27){ intensity=clamp((c-26)/12,0,1); val='agitate';
+    eff='Feels '+f+'°F. In the heat band linked to rising irritability, hostility, shorter fuses and slipping concentration — the heat-aggression effect.'; }
+  else if(c<=0){ intensity=clamp((1-c)/14,0,1); val='low';
+    eff='Feels '+f+'°F. Hard cold brings its own lethargy, withdrawal and low affect.'; }
+  else if(c>=10 && c<=24){ intensity=clamp(Math.abs(c-17)/30,0,.25); val='calm';
+    eff='Feels '+f+'°F — within the comfortable band that tends to read as calm, even mildly prosocial.'; }
+  else { intensity=.18; val='neutral'; eff='Feels '+f+'°F — transitional, no strong thermal pull.'; }
+  return {key:'tmp',name:'Temperature',sub:f+'°F felt · '+Math.round(c)+'°C',
+    metric:f+'°',unit:'F felt',intensity,valence:val,effect:eff,
+    evidence:'strong',evlevel:.85,
+    cite:'Heat hypothesis — field studies & meta-analyses link higher apparent temperature to aggression, irritability & impaired cognition (Anderson 2001; Lancet Planet Health 2021).'};
+}
+function fPressure(wx){
+  if(!wx) return null;
+  const now=wx.current.surface_pressure;
+  // value ~24h ago from hourly (past_days=1)
+  let prev=null;
+  try{
+    const t=wx.hourly.time, p=wx.hourly.surface_pressure;
+    const cutoff=Date.now()-24*3600*1000;
+    for(let i=0;i<t.length;i++){ if(new Date(t[i]).getTime()>=cutoff){ prev=p[Math.max(0,i-1)]; break; } }
+    if(prev==null) prev=p[0];
+  }catch(e){}
+  const delta = prev!=null ? now-prev : 0;     // hPa / 24h
+  const mag=Math.abs(delta);
+  const intensity=clamp(mag/12,0,1)*(delta<0?1:.85);
+  let val= mag>=4 ? 'agitate' : 'neutral';
+  const dir = delta>1.5?'rising':delta<-1.5?'falling':'steady';
+  let eff;
+  if(mag>=7) eff='Pressure '+dir+' fast ('+(delta>0?'+':'')+delta.toFixed(0)+' hPa/24h). Big, quick swings — especially drops — are the strongest weather trigger for headache, migraine and sinus pressure in sensitive people.';
+  else if(mag>=4) eff='Pressure '+dir+' ('+(delta>0?'+':'')+delta.toFixed(0)+' hPa/24h). A change weather-sensitive people may feel as headache, sinus pressure or lethargy.';
+  else eff='Pressure steady ('+(delta>0?'+':'')+delta.toFixed(0)+' hPa/24h). Little weather-trigger pressure on the system.';
+  return {key:'prs',name:'Barometric pressure',sub:Math.round(now)+' hPa · '+dir,
+    metric:(delta>0?'+':'')+delta.toFixed(0),unit:'hPa / 24h',intensity,valence:val,effect:eff,
+    evidence:'mixed',evlevel:.45,
+    cite:'Evidence conflicting; large app cohort (n≈40,617) tied low/changing pressure, humidity & rain to more headaches (Cureus systematic review 2025). Driven by rate of change.'};
+}
+function fLight(wx, alt){
+  if(!wx) return null;
+  const day=wx.current.is_day===1;
+  const cloud=wx.current.cloud_cover, uv=wx.current.uv_index;
+  if(!day){
+    return {key:'lgt',name:'Light availability',sub:'night · sun '+Math.round(alt)+'°',
+      metric:'—',unit:'night',intensity:0,valence:'neutral',
+      effect:'Sun is down — daytime-light effects are offline until morning (the night-time light that matters is the moon, below).',
+      evidence:'moderate',evlevel:.55,
+      cite:'Acute bright-light → serotonergic mood/alertness lift; the axis SAD & light therapy act on.'};
+  }
+  const bright=clamp((1-cloud/100),0,1);
+  let intensity,val,eff;
+  if(bright>=.6){ intensity=clamp(bright,0,1)*.8; val='lift';
+    eff='Bright out ('+Math.round(cloud)+'% cloud, UV '+uv.toFixed(0)+'). Daytime light at this level gives an acute serotonergic lift — alertness and brighter mood.'; }
+  else if(bright<=.35){ intensity=clamp(1-bright,0,1)*.7; val='low';
+    eff='Heavy overcast ('+Math.round(cloud)+'% cloud). Long gloom dampens mood and drive on the same axis winter blues runs on.'; }
+  else { intensity=.2; val='neutral'; eff='Part cloud ('+Math.round(cloud)+'%). Moderate daylight, neutral pull.'; }
+  return {key:'lgt',name:'Light availability',sub:Math.round(cloud)+'% cloud · UV '+uv.toFixed(0),
+    metric:Math.round(100-cloud)+'%',unit:'brightness',intensity,valence:val,effect:eff,
+    evidence:'moderate',evlevel:.55,
+    cite:'Bright daytime light → acute serotonin/alertness lift; overcast strings track lower mood (light-therapy mechanism).'};
+}
+function fMoon(mi){
+  const nearFull = mi.daysToFull<=2.2 || mi.illum>=.92;
+  let intensity, val, eff;
+  if(nearFull){ intensity=clamp((mi.illum-0.5)*2,0,1)*.8; val='agitate';
+    eff=mi.name+', '+Math.round(mi.illum*100)+'% lit. Around the full moon people lose ~20–60 min sleep and fall asleep later (bright nights suppress melatonin) — a mild activating, restless pull, sharper in mood-disorder-prone people.'; }
+  else { intensity=clamp(mi.illum,0,1)*.3; val= mi.illum<.15?'calm':'neutral';
+    eff=mi.name+', '+Math.round(mi.illum*100)+'% lit. Away from the full moon the sleep effect fades; '+(mi.illum<.15?'dark nights favor undisturbed sleep.':'minimal pull.'); }
+  return {key:'mon',name:'Lunar illumination',sub:mi.name+' · '+(mi.daysToFull<1?'full now':Math.round(mi.daysToFull)+'d to full'),
+    metric:Math.round(mi.illum*100)+'%',unit:'illuminated',intensity,valence:val,effect:eff,
+    evidence:'modest',evlevel:.35,
+    cite:'~20–60 min sleep loss near full moon (Cajochen 2013; Casiraghi 2021). Mood links mainly in bipolar cohorts (Wehr 2018); general effect small.'};
+}
+
+/* ============================== composite ============================== */
+function composite(factors){
+  const W={geo:.9,pho:1,tmp:1,prs:.9,lgt:.8,mon:.6};
+  let load=0, wsum=0;
+  const buckets={low:0,agitate:0,lift:0,calm:0,neutral:0};
+  factors.forEach(f=>{ if(!f) return; const w=W[f.key]||.8;
+    load+=f.intensity*w; wsum+=w;
+    buckets[f.valence]=(buckets[f.valence]||0)+f.intensity*w;
+  });
+  load = wsum? clamp(load/wsum*100*1.25,0,100):0;
+  // dominant directional valence
+  const dirScore = (buckets.agitate||0) - (buckets.low||0);   // + agitate, - depressive
+  let dom='neutral', mag=Math.max(buckets.low,buckets.agitate,buckets.lift);
+  if(buckets.lift>buckets.low && buckets.lift>buckets.agitate && buckets.lift>0.25) dom='lift';
+  else if(buckets.agitate>=buckets.low && buckets.agitate>0.2) dom='agitate';
+  else if(buckets.low>0.2) dom='low';
+  else dom='calm';
+  // needle position 0..100 on depressive↔agitation spectrum
+  const span=(buckets.agitate+buckets.low)||1;
+  let needle=50 + (dirScore/Math.max(span,0.6))*45;
+  if(dom==='lift') needle=50; // uplift sits center-bright, not on the agit/dep axis
+  needle=clamp(needle,3,97);
+  let verdict,gloss;
+  if(dom==='lift'){ verdict='Net uplift'; gloss='The blend leans positive today — light and season are doing the lifting. Conditions that, at the group level, nudge mood and energy upward.'; }
+  else if(dom==='agitate'){ verdict='Unsettled / agitation'; gloss='The dominant pull is toward edginess — heat, pressure swings, geomagnetic or lunar activation. Population-level, this band tracks more irritability, headache and disturbed sleep.'; }
+  else if(dom==='low'){ verdict='Low-mood pull'; gloss='Conditions lean toward the depressive side — short light, cold or magnetic disturbance. A statistical drag on mood and drive, felt mostly by those already sensitive.'; }
+  else { verdict='Quiet field'; gloss='No factor is pulling hard right now. Environmentally, an unremarkable day — whatever you feel today is mostly yours, not the sky\u2019s.'; }
+  return {load:Math.round(load), dom, needle, verdict, gloss};
+}
+
+/* ============================== forecast ============================== */
+const WX_DESC={0:'clear',1:'mostly clear',2:'part cloud',3:'overcast',45:'fog',48:'fog',51:'drizzle',
+  53:'drizzle',55:'drizzle',61:'rain',63:'rain',65:'heavy rain',71:'snow',73:'snow',75:'snow',
+  80:'showers',81:'showers',82:'storms',95:'thunder',96:'thunder',99:'thunder'};
+function buildForecast(wx, kp, lat){
+  if(!wx) return [];
+  const days=[]; const dd=wx.daily;
+  // pressure swing per forecast day from hourly
+  const swing={};
+  try{
+    const t=wx.hourly.time,p=wx.hourly.surface_pressure;
+    for(let i=0;i<t.length;i++){ const day=t[i].slice(0,10);
+      if(!swing[day]) swing[day]={mn:1e9,mx:-1e9};
+      swing[day].mn=Math.min(swing[day].mn,p[i]); swing[day].mx=Math.max(swing[day].mx,p[i]); }
+  }catch(e){}
+  const start = (dd.time||[]).findIndex(x=>x>= new Date().toISOString().slice(0,10));
+  for(let k=0;k<dd.time.length;k++){
+    const dayStr=dd.time[k];
+    if(dayStr < new Date().toISOString().slice(0,10)) continue;
+    const dObj=new Date(dayStr+'T12:00:00Z');
+    const tmax=dd.temperature_2m_max[k];
+    const uv=dd.uv_index_max?dd.uv_index_max[k]:null;
+    const wc=dd.weather_code?dd.weather_code[k]:null;
+    const dl=dayLength(dObj,lat).hours;
+    const mi=moonInfo(dObj);
+    const sw=swing[dayStr]?(swing[dayStr].mx-swing[dayStr].mn):null;
+    const kpDay = kp.forecast[dayStr]?kp.forecast[dayStr].max:null;
+    // mini-synthesis for the day
+    let score=0,bdom='calm',pulls={low:0,agitate:0,lift:0};
+    if(tmax>=29){pulls.agitate+=clamp((tmax-26)/12,0,1);} else if(tmax<=0){pulls.low+=clamp((1-tmax)/14,0,1);}
+    if(dl<10){pulls.low+=clamp((12-dl)/6,0,1);} else if(dl>14){pulls.lift+=clamp((dl-12)/6,0,1);}
+    if(kpDay!=null && kpDay>=5){pulls.low+=clamp((kpDay-4)/4,0,1)*(Math.abs(geomagLat(lat,0))>45?.8:.4);}
+    if(uv!=null && uv>=5 && wc<=2){pulls.lift+=.3;} else if(wc>=3 && wc<70){pulls.low+=.2;}
+    if(mi.daysToFull<=1.5){pulls.agitate+=.35;}
+    const mx=Math.max(pulls.low,pulls.agitate,pulls.lift);
+    if(mx<0.22) bdom='calm';
+    else if(pulls.lift>=pulls.low&&pulls.lift>=pulls.agitate) bdom='lift';
+    else if(pulls.agitate>=pulls.low) bdom='agitate';
+    else bdom='low';
+    const outTxt = bdom==='lift'?'Leans bright':bdom==='agitate'?'Leans unsettled':bdom==='low'?'Leans flat':'Quiet';
+    days.push({dObj,dayStr,tmax,uv,wc,dl,mi,sw,kpDay,bdom,outTxt});
+    if(days.length>=4) break;
+  }
+  return days;
+}
+
+/* ============================== render ============================== */
+function render(state){
+  const {lat,lon}=state;
+  const now=new Date();
+  const magLat=geomagLat(lat,lon);
+  const alt=sunAltitude(now,lat,lon);
+  const mi=moonInfo(now);
+
+  // locus bar
+  $('locus').style.display='flex';
+  $('lLat').textContent=lat.toFixed(3)+'°';
+  $('lLon').textContent=lon.toFixed(3)+'°';
+  $('lMag').textContent=magLat.toFixed(1)+'°';
+  let tz=state.wx&&state.wx.timezone?state.wx.timezone:'UTC';
+  try{ $('lTime').textContent=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:tz}).format(now); }
+  catch(e){ $('lTime').textContent=now.toUTCString().slice(17,22)+'Z'; }
+  $('lSun').innerHTML = alt>0?('☀ sun '+Math.round(alt)+'°'):('☾ '+mi.name.toLowerCase());
+
+  // factors
+  const factors=[
+    fGeomag(state.kp?state.kp.current:null, magLat),
+    fPhoto(now,lat),
+    fTemp(state.wx),
+    fPressure(state.wx),
+    fLight(state.wx,alt),
+    fMoon(mi)
+  ].filter(Boolean);
+
+  const c=composite(factors);
+  $('cVal').textContent=c.load;
+  $('cVerdict').textContent=c.verdict;
+  $('cVerdict').style.color=VHEX[c.dom];
+  $('needle').style.left=c.needle+'%';
+  $('cGloss').textContent=c.gloss;
+
+  // map tint to dominant valence
+  const tint=$('tint');
+  tint.style.background='radial-gradient(circle at 50% 40%,'+VHEX[c.dom]+'66,transparent 70%)';
+  tint.style.opacity=clamp(c.load/100*0.5,0,.5);
+
+  // factor cards
+  const host=$('factors'); host.innerHTML='';
+  factors.forEach(f=>{
+    const col=VHEX[f.valence];
+    const el=document.createElement('div');
+    el.className='card';
+    el.style.borderLeftColor=col;
+    el.innerHTML=
+      '<div class="top">'
+      +'<div class="name">'+f.name+'<small>'+f.sub+'</small></div>'
+      +'<div class="metric"><div class="m" style="color:'+col+'">'+f.metric+'</div><div class="u">'+f.unit+'</div></div>'
+      +'<div class="caret">▸</div>'
+      +'</div>'
+      +'<div class="ebar"><i style="width:'+Math.round(f.intensity*100)+'%;background:'+col+'"></i></div>'
+      +'<div class="body"><div class="inner">'
+      +'<p class="effect">'+f.effect+'</p>'
+      +'<div class="meta">'
+      +'<span class="chip v" style="background:'+col+'">'+VNAME[f.valence]+'</span>'
+      +'<span class="chip">evidence · '+f.evidence+'</span>'
+      +'</div>'
+      +(f.cite?'<p class="cite"><b>basis</b> — '+f.cite+'</p>':'')
+      +'</div></div>';
+    el.querySelector('.top').addEventListener('click',()=>el.classList.toggle('open'));
+    host.appendChild(el);
+  });
+
+  // forecast
+  const days=buildForecast(state.wx, state.kp||{forecast:{}}, lat);
+  const fr=$('fcrow'); fr.innerHTML='';
+  if(!days.length){ fr.innerHTML='<div class="loading">forecast feed unavailable</div>'; }
+  days.forEach((d,i)=>{
+    const col=VHEX[d.bdom];
+    const lbl = i===0?'Today':new Intl.DateTimeFormat('en-US',{weekday:'short'}).format(d.dObj);
+    const el=document.createElement('div'); el.className='day'; el.style.borderTopColor=col;
+    el.innerHTML='<div class="d">'+lbl+' <small>'+(d.dObj.getUTCMonth()+1)+'/'+d.dObj.getUTCDate()+'</small></div>'
+      +'<div class="out" style="color:'+col+'">'+d.outTxt+'</div>'
+      +'<div class="grid">'
+      +'<div class="r"><span>sky</span><b>'+(WX_DESC[d.wc]||'—')+'</b></div>'
+      +'<div class="r"><span>high</span><b>'+cF(d.tmax)+'°F</b></div>'
+      +'<div class="r"><span>light</span><b>'+d.dl.toFixed(1)+'h</b></div>'
+      +'<div class="r"><span>Kp max</span><b>'+(d.kpDay!=null?d.kpDay.toFixed(1):'—')+'</b></div>'
+      +'<div class="r"><span>moon</span><b>'+Math.round(d.mi.illum*100)+'%</b></div>'
+      +(d.sw!=null?'<div class="r"><span>Δpress</span><b>'+d.sw.toFixed(0)+' hPa</b></div>':'')
+      +'</div>';
+    fr.appendChild(el);
+  });
+
+  $('loading').style.display='none';
+}
+
+/* ============================== map + control flow ============================== */
+let map, marker, reqId=0;
+const probeIcon=L.divIcon({className:'',html:'<div class="probe"></div>',iconSize:[20,20],iconAnchor:[10,10]});
+
+function initMap(){
+  map=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true}).setView([25,5],2);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+    subdomains:'abcd',maxZoom:19,
+    attribution:'&copy; OpenStreetMap &copy; CARTO'
+  }).addTo(map);
+  map.zoomControl.setPosition('bottomright');
+  map.on('click',e=>setProbe(e.latlng.lat,e.latlng.lng,true));
+}
+
+async function setProbe(lat, lon, fly){
+  lat=clamp(lat,-89,89); lon=((lon+540)%360)-180;
+  const my=++reqId;
+  if(marker) marker.setLatLng([lat,lon]); else marker=L.marker([lat,lon],{icon:probeIcon}).addTo(map);
+  if(fly) map.flyTo([lat,lon], Math.max(map.getZoom(),4), {duration:.6});
+  $('hint').style.opacity='0';
+  $('empty').style.display='none';
+  $('readout').style.display='block';
+  $('loading').style.display='block';
+  $('loading').textContent='querying space-weather & atmospheric feeds…';
+
+  const state={lat,lon,kp:null,wx:null};
+  // render computed-only immediately, then enrich
+  render(state);
+  const [kp,wx]=await Promise.all([
+    fetchKp().catch(()=>null),
+    fetchWx(lat,lon).catch(()=>null)
+  ]);
+  if(my!==reqId) return;             // a newer probe superseded this
+  state.kp=kp; state.wx=wx;
+  if(!wx){ $('loading').style.display='block';
+    $('loading').textContent='atmospheric feed unavailable — showing sun, moon & season only'; }
+  render(state);
+}
+
+/* geolocation */
+$('locate').addEventListener('click',()=>{
+  if(!navigator.geolocation){ $('hint').textContent='geolocation not available on this device'; $('hint').style.opacity='1'; return; }
+  $('locate').innerHTML='<b>◎</b> locating…';
+  navigator.geolocation.getCurrentPosition(
+    p=>{ $('locate').innerHTML='<b>◎</b> Locate me'; setProbe(p.coords.latitude,p.coords.longitude,true); },
+    ()=>{ $('locate').innerHTML='<b>◎</b> Locate me'; $('hint').textContent='location blocked — tap the map or search instead'; $('hint').style.opacity='1'; },
+    {enableHighAccuracy:false,timeout:8000,maximumAge:600000}
+  );
+});
+
+/* place search via Open-Meteo geocoding */
+let seekT;
+async function runSeek(q){
+  if(!q.trim()){ $('seekres').style.display='none'; return; }
+  try{
+    const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&name='+encodeURIComponent(q));
+    const j=await r.json();
+    const box=$('seekres'); box.innerHTML='';
+    if(!j.results||!j.results.length){ box.style.display='none'; return; }
+    j.results.forEach(p=>{
+      const d=document.createElement('div');
+      d.innerHTML=p.name+' <small>'+[p.admin1,p.country_code].filter(Boolean).join(', ')+'</small>';
+      d.addEventListener('click',()=>{ box.style.display='none'; $('seek').value=p.name; setProbe(p.latitude,p.longitude,true); });
+      box.appendChild(d);
+    });
+    box.style.display='block';
+  }catch(e){ $('seekres').style.display='none'; }
+}
+$('seek').addEventListener('input',e=>{ clearTimeout(seekT); seekT=setTimeout(()=>runSeek(e.target.value),320); });
+$('seekgo').addEventListener('click',()=>runSeek($('seek').value));
+$('seek').addEventListener('keydown',e=>{ if(e.key==='Enter') runSeek($('seek').value); });
+document.addEventListener('click',e=>{ if(!e.target.closest('.seek')&&!e.target.closest('.seekres')) $('seekres').style.display='none'; });
+
+initMap();
+</script>
+</body>
+</html>
